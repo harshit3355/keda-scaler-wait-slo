@@ -59,7 +59,7 @@ Negative results:
   A design-set diagnostic shows the steady-state math is not the limit: with live inputs, no scale-up limit and instant pods, this scaler was 0.02% late. The queueing math sizes the pool once the load is visible; it cannot plan for load that is not.
 - **It cannot go below about 1.5% late in the main scenario.** Queue-length scaling at 1 message per replica reaches 0.71% for 112,522 replica-hours (+14%).
 - **When the wait target is no longer than the pod start time, it loses** (the 10 s target and 60 s pod start rows). The backlog term then asks for one new pod per waiting message, which costs a lot and arrives too late to help.
-- **After a slowdown it over-provisions.** While the service-time estimate lags, a backlog builds and the backlog term reacts to it. In the real-cluster test below, the pool held 21 workers where 11-12 were enough.
+- **After a change in load it over-provisions.** After scaling up from zero, or while the service-time estimate lags a slowdown, a backlog builds and the backlog term reacts to it. The HPA's 300 s scale-down window then holds the peak. In the real-cluster test below, the pool held 14 workers where 3 were enough, and 21 where 11-12 were.
 - **Per function, it misses the target often.** At 1% asked, 54.6% of the held-out functions had at most 1% of their messages late; the median function had 0.86% late.
 
 ### Tested in a real cluster
@@ -69,11 +69,14 @@ CI runs [`e2e/run.sh`](e2e/run.sh) on kind with KEDA 2.21.0 Helm, Redis as the q
 | phase | arrivals | mean service | replicas | late |
 |---|---:|---:|---:|---:|
 | messages start | 4/s | 0.5 s | KEDA scales up from 0 within 6 s | |
-| A | 4/s | 0.5 s | 6 (the scaler asked for 4-6) | 0 of 508 |
-| B: service slows | 4/s | 2 s | 21 (asked for 11-27) | 0 of 487 |
-| producer stops | 0 | | back to 0 within 87 s | |
+| A | 4/s | 0.5 s | the scaler settles at 3; the Deployment still holds 14 | 0 of 490 |
+| B: service slows | 4/s | 2 s | 11 (the scaler asks for 11-12) | 0 of 491 |
+| producer stops | 0 | | back to 0 within 86 s | |
 
-No message was late, but phase B ran about twice the steady-state pool. While the 2-minute service-time window caught up with the slowdown, a backlog built. The backlog term asked for up to 27 workers, and the HPA's 300 s scale-down window kept the pool near that. In earlier runs with that window cut to 30 s, the pool oscillated instead, and up to 9.7% of phase-B messages were late.
+The settled answers match queueing theory for 2 and 8 busy workers, and no message was late. The pool over-provisions after a change, though:
+- **After scaling up from zero:** no service time is known yet, so one worker runs while a backlog builds. The backlog term then asks for up to 14 workers, and the HPA's 300 s scale-down window holds that peak.
+- **After a slowdown:** an earlier run held 21 workers in phase B for the same reason.
+- **With that window cut to 30 s:** the pool oscillated instead, and up to 9.7% of phase-B messages were late.
 
 The first e2e run found that KEDA 2.21 asks for the metric before scaling up from zero, and treats an error as a failing trigger. The scaler had returned an error while no service time was known, which left the pool at zero for good. Now it asks for one worker to measure the service time.
 
