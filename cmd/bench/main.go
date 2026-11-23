@@ -157,6 +157,7 @@ func main() {
 
 	type result struct {
 		row *Row
+		fn  int
 		res sim.Result
 	}
 	results := make(chan result, 1024)
@@ -169,7 +170,7 @@ func main() {
 			for t := range work {
 				cfg := t.cfg
 				m := t.m.new(t.row.Knob, &cfg, fns[t.fn])
-				results <- result{t.row, sim.Run(fns[t.fn], m, cfg)}
+				results <- result{t.row, t.fn, sim.Run(fns[t.fn], m, cfg)}
 			}
 		}()
 	}
@@ -181,20 +182,27 @@ func main() {
 		wg.Wait()
 		close(results)
 	}()
-	perFn := map[*Row][]float64{}
+	perFn := map[*Row][]sim.Result{}
+	for _, r := range rows {
+		perFn[r] = make([]sim.Result, len(fns))
+	}
 	done := 0
 	for r := range results {
-		r.row.Messages += r.res.Messages
-		r.row.Late += r.res.Late
-		r.row.ReplicaHours += r.res.ReplicaSeconds / 3600
-		perFn[r.row] = append(perFn[r.row], float64(r.res.Late)/math.Max(1, float64(r.res.Messages)))
+		perFn[r.row][r.fn] = r.res
 		if done++; done%(len(fns)*10) == 0 {
 			log.Printf("%d/%d runs", done, len(tasks))
 		}
 	}
+	// Sum in function order so the output is byte-for-byte reproducible.
 	for _, r := range rows {
+		f := make([]float64, len(fns))
+		for i, res := range perFn[r] {
+			r.Messages += res.Messages
+			r.Late += res.Late
+			r.ReplicaHours += res.ReplicaSeconds / 3600
+			f[i] = float64(res.Late) / math.Max(1, float64(res.Messages))
+		}
 		r.LateFraction = float64(r.Late) / float64(r.Messages)
-		f := perFn[r]
 		sort.Float64s(f)
 		r.MedianFnLate = f[len(f)/2]
 		r.FnMeeting1pc = share(f, 0.01)

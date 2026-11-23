@@ -1,0 +1,47 @@
+# The scaler, next to KEDA. ScaledObjects reach it at
+# keda-scaler-wait-slo.keda.svc:6000 (trigger type "external").
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keda-scaler-wait-slo
+  namespace: keda
+  labels: {app: keda-scaler-wait-slo}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: keda-scaler-wait-slo}
+  template:
+    metadata:
+      labels: {app: keda-scaler-wait-slo}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: scaler
+          image: ghcr.io/harshit3355/keda-scaler-wait-slo:v0.1.0
+          ports:
+            - {name: grpc, containerPort: 6000}
+          readinessProbe:
+            grpc: {port: 6000}
+          livenessProbe:
+            grpc: {port: 6000}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keda-scaler-wait-slo
+  namespace: keda
+spec:
+  selector: {app: keda-scaler-wait-slo}
+  ports:
+    - {name: grpc, port: 6000, targetPort: grpc}
