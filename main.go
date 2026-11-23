@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -191,7 +190,10 @@ func (s *server) replicas(ctx context.Context, ref *pb.ScaledObjectRef) (int, si
 		if in.ArrivalRate == 0 && in.Backlog == 0 {
 			return 0, in, nil
 		}
-		return 0, in, errors.New("no service time yet: serviceTimeQuery returned no data and no earlier value is known")
+		// No message has finished yet, for example right after scaling up
+		// from zero: run one worker to measure the service time. (An error
+		// here would leave KEDA's trigger failing and the pool at zero.)
+		return 1, in, nil
 	}
 	w := sizing.Workers(in, c.target)
 	return (w + c.perReplica - 1) / c.perReplica, in, nil

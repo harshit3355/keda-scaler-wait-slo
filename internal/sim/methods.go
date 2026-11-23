@@ -34,24 +34,29 @@ type WaitSLO struct {
 	Wait, Late           float64
 	Max                  int
 	Variability, Backlog bool
+	Live                 bool // diagnostics: inputs not one sync stale
 
 	mean, scv float64 // last good estimate, kept while nothing finishes
 }
 
 func (w *WaitSLO) Desired(o *Obs) int {
-	if s := o.Window(300, 1); s.Done > 0 {
+	stale, backlog := 1, o.PrevWaiting
+	if w.Live {
+		stale, backlog = 0, o.Waiting
+	}
+	if s := o.Window(300, stale); s.Done > 0 {
 		w.mean = s.Sum / s.Done
 		w.scv = max(0, s.SumSq/s.Done/(w.mean*w.mean)-1)
 	}
 	if w.mean == 0 {
 		return o.Replicas // nothing has finished yet
 	}
-	in := sizing.Inputs{ArrivalRate: o.Window(60, 1).Arrivals / 60, ServiceMean: w.mean, ServiceSCV: 1}
+	in := sizing.Inputs{ArrivalRate: o.Window(60, stale).Arrivals / 60, ServiceMean: w.mean, ServiceSCV: 1}
 	if w.Variability {
 		in.ServiceSCV = w.scv
 	}
 	if w.Backlog {
-		in.Backlog = float64(o.PrevWaiting)
+		in.Backlog = float64(backlog)
 	}
 	c := sizing.Workers(in, sizing.Target{Wait: w.Wait, LateFraction: w.Late, Max: w.Max})
 	return o.AverageValue(float64(c), 1)

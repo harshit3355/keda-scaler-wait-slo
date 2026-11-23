@@ -46,9 +46,11 @@ type method struct {
 	new        func(v float64, c *sim.Config, fn trace.Function) sim.Method
 }
 
+var liveInputs bool // -live
+
 func slo(variability, backlog bool) func(float64, *sim.Config, trace.Function) sim.Method {
 	return func(v float64, c *sim.Config, _ trace.Function) sim.Method {
-		return &sim.WaitSLO{Wait: c.Wait, Late: v, Max: c.Max, Variability: variability, Backlog: backlog}
+		return &sim.WaitSLO{Wait: c.Wait, Late: v, Max: c.Max, Variability: variability, Backlog: backlog, Live: liveInputs}
 	}
 }
 
@@ -107,6 +109,9 @@ func main() {
 	only := flag.String("scenarios", "", "comma-separated scenario names (default all)")
 	onlyM := flag.String("methods", "", "comma-separated method names (default all)")
 	tol := flag.Float64("tolerance", 0.1, "HPA tolerance")
+	podStart := flag.Float64("podstart", -1, "diagnostics: override every scenario's pod start time, s")
+	noUp := flag.Bool("nouplimit", false, "diagnostics: no HPA scale-up rate limit")
+	live := flag.Bool("live", false, "diagnostics: wait-slo methods read inputs without Prometheus staleness")
 	out := flag.String("out", "reports/design", "output directory")
 	flag.Parse()
 
@@ -143,6 +148,11 @@ func main() {
 		}
 		cfg := base
 		sc.mod(&cfg)
+		if *podStart >= 0 {
+			cfg.PodStart = *podStart
+		}
+		cfg.NoUpLimit = *noUp
+		liveInputs = *live
 		for _, m := range methods {
 			if m.design && !*variants || *onlyM != "" && !strings.Contains(","+*onlyM+",", ","+m.Name+",") {
 				continue

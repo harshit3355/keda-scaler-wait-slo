@@ -22,6 +22,7 @@ type Config struct {
 	Wait       float64 // a message is late if it waited longer than this, s
 	Bursty     bool    // a minute's messages all arrive in its first second
 	Noise      float64 // sigma of a mean-1 lognormal factor on each service time
+	NoUpLimit  bool    // diagnostics: no HPA scale-up rate limit
 
 	Service func(u float64) float64                // tests: service-time quantile function instead of the trace's
 	OnSync  func(t float64, replicas, waiting int) // tests
@@ -258,7 +259,7 @@ func hpa(desired, current int, now float64, recs *[]rec, cfg *Config) int {
 	}
 	*recs = append(keep, rec{now, desired})
 	n := min(max(current, desired), down)
-	if n > current {
+	if n > current && !cfg.NoUpLimit {
 		n = min(n, max(current+4, 2*current))
 	}
 	return min(max(n, cfg.Min), cfg.Max)

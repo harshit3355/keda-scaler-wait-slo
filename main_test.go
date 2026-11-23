@@ -73,11 +73,12 @@ func TestGetMetricsSizesForTheTarget(t *testing.T) {
 	if got := metric(t, s, ref(p.URL, "serviceTimeSCVQuery", "scv")); got != int64(want) {
 		t.Errorf("no service data: got %d, want the earlier %d", got, want)
 	}
-	// A different ScaledObject has no earlier value: error, so the HPA holds.
+	// A different ScaledObject has no earlier value, as after scaling up from
+	// zero: one worker, to measure the service time.
 	other := ref(p.URL)
 	other.Name = "other"
-	if _, err := s.GetMetrics(context.Background(), &pb.GetMetricsRequest{ScaledObjectRef: other}); err == nil {
-		t.Error("want an error when no service time has ever been seen")
+	if got := metric(t, s, other); got != 1 {
+		t.Errorf("no service time ever seen, messages waiting: got %d replicas, want 1", got)
 	}
 }
 

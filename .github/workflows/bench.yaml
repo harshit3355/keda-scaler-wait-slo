@@ -17,14 +17,18 @@ permissions:
 
 jobs:
   main-scenario:
-    if: hashFiles('reports/benchmark.json') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - id: report
+        run: test -f reports/benchmark.json && echo committed=true >> "$GITHUB_OUTPUT" || echo "no held-out report committed yet"
+      - if: steps.report.outputs.committed == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go run ./cmd/bench -set held-out -scenarios main -out /tmp/bench
+      - if: steps.report.outputs.committed == 'true'
+        run: go run ./cmd/bench -set held-out -scenarios main -out /tmp/bench
       - name: Same rows as the committed report
+        if: steps.report.outputs.committed == 'true'
         run: diff <(jq '[.rows[] | select(.Scenario == "main")]' reports/benchmark.json) <(jq .rows /tmp/bench/benchmark.json)
