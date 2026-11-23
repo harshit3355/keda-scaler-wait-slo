@@ -91,8 +91,10 @@ var methods = []method{
 			return fixedPool(n)
 		}},
 	{"erlang-c", "late fraction asked", lateGrid, false, slo(false, false)},
-	{"wait-slo", "late fraction asked", lateGrid, false, slo(true, true)},
-	{"drain-after-start", "late fraction asked", lateGrid, true, drainAfterStart},
+	// Frozen after design run 3: the drain-after-start version.
+	{"wait-slo", "late fraction asked", lateGrid, false, drainAfterStart},
+	// Design run 3's other version: start the backlog within the whole target.
+	{"drain-within-target", "late fraction asked", lateGrid, true, slo(true, true)},
 }
 
 // Row is one scenario, method and knob setting over the whole set.

@@ -63,6 +63,13 @@ func TestGetMetricsSizesForTheTarget(t *testing.T) {
 	if got := metric(t, s, ref(p.URL, "serviceTimeSCVQuery", "scv")); got != int64(want) {
 		t.Errorf("SCV from Prometheus: got %d replicas, want %d", got, want)
 	}
+	// Slow pod start: the backlog must start within the time left.
+	slow := tg
+	slow.PodStart = 20
+	wantSlow := sizing.Workers(sizing.Inputs{ArrivalRate: 12, ServiceMean: 2.5, ServiceSCV: 3, Backlog: 40}, slow)
+	if got := metric(t, s, ref(p.URL, "serviceTimeSCVQuery", "scv", "podStartSeconds", "20")); got != int64(wantSlow) || wantSlow <= want {
+		t.Errorf("podStartSeconds 20: got %d replicas, want %d (more than %d)", got, wantSlow, want)
+	}
 	// Two messages per replica: half the pods, rounded up.
 	if got := metric(t, s, ref(p.URL, "serviceTimeSCVQuery", "scv", "messagesPerReplica", "2")); got != int64((want+1)/2) {
 		t.Errorf("messagesPerReplica 2: got %d, want %d", got, (want+1)/2)

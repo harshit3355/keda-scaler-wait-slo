@@ -27,4 +27,5 @@ spec:
           / (sum(rate(queue_service_seconds_sum[2m])) / sum(rate(queue_done_total[2m])))^2 - 1
         waitTargetSeconds: "2"
         lateFraction: "0.01"
+        podStartSeconds: "1"
         maxReplicas: "30"

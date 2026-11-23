@@ -74,6 +74,7 @@ func parse(m map[string]string) (config, error) {
 	num("waitTargetSeconds", &c.target.Wait, positive)
 	num("lateFraction", &c.target.LateFraction, func(v float64) bool { return v > 0 && v < 1 })
 	num("serviceTimeSCV", &c.scv, func(v float64) bool { return v >= 0 })
+	num("podStartSeconds", &c.target.PodStart, func(v float64) bool { return v >= 0 })
 	num("maxReplicas", &maxR, whole)
 	num("messagesPerReplica", &per, whole)
 	c.perReplica = int(per)
