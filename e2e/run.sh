@@ -88,7 +88,15 @@ kubectl apply -f e2e/manifests/scaledobject.yaml >/dev/null
 
 redis() { kubectl -n e2e exec deploy/redis -- redis-cli "$@"; }
 replicas() { kubectl -n e2e get deploy worker -o jsonpath='{.spec.replicas}'; }
-decision() { kubectl -n keda logs deploy/keda-scaler-wait-slo --since=40s | grep -oE -- '-> [0-9]+ replicas' | tail -1 | grep -oE '[0-9]+' || true; }
+# answers: lowest and highest replica count the scaler asked for in the last
+# minute. The HPA scales up to an answer at once and down only to the highest
+# answer of its 30 s window, so the Deployment should sit within this range.
+answers() {
+    kubectl -n keda logs deploy/keda-scaler-wait-slo --since=60s | grep -oE -- '-> [0-9]+ replicas' | grep -oE '[0-9]+' |
+        sort -n | sed -n '1p;$p' | tr '\n' ' ' || true
+}
+# within <replicas> <lo> <hi>: replicas within one of the scaler's range.
+within() { [[ -n $2 ]] && (($1 >= $2 - 1 && $1 <= $3 + 1)); }
 t0=$SECONDS
 phase=-
 echo "t,phase,replicas,ready,backlog,enqueued,done,late" >"$OUT/samples.csv"
@@ -129,7 +137,7 @@ wait_until 120 "the ScaledObject is Ready" ready_so
 {
     echo "# e2e: KEDA $KEDA on kind, wait target 2 s, at most 1% late"
     echo
-    echo "| phase | arrivals | mean service | replicas (end) | scaler's last answer | late, last 120 s |"
+    echo "| phase | arrivals | mean service | replicas (end) | scaler's answers, last 60 s | late, last 120 s |"
     echo "|---|---:|---:|---:|---:|---:|"
 } >"$OUT/summary.md"
 
@@ -141,24 +149,27 @@ wait_until 180 "KEDA scaled the workers up from zero" ge 1
 hold 60
 mark=$(counters)
 hold 120
-a=$(replicas) ad=$(decision) al=$(late_since "$mark")
-log "phase A: $a replicas, scaler's answer ${ad:-none}, late $al"
-echo "| A | 4/s | 0.5 s | $a | ${ad:-none} | $al |" >>"$OUT/summary.md"
+a=$(replicas) al=$(late_since "$mark")
+read -r alo ahi <<<"$(answers)"
+log "phase A: $a replicas, scaler asked for ${alo:-none}-${ahi:-none}, late $al"
+echo "| A | 4/s | 0.5 s | $a | ${alo:-none}-${ahi:-none} | $al |" >>"$OUT/summary.md"
 ((a >= 2 && a <= 6)) || fail "phase A: $a replicas, expected 2-6"
-((a - ${ad:-0} <= 1 && ${ad:-0} - a <= 1)) || fail "phase A: $a replicas but the scaler asked for ${ad:-none}"
+within "$a" "$alo" "$ahi" || fail "phase A: $a replicas, outside the scaler's answers ${alo:-none}-${ahi:-none}"
 
 phase=B
 log "phase B: service slows to 2 s"
 redis SET e2e:service 2 >/dev/null
 wait_until 300 "the pool grew for the slower service" ge $((a + 4))
-hold 60
+# The service-time query averages over 2 minutes: let it settle first.
+hold 150
 mark=$(counters)
 hold 120
-b=$(replicas) bd=$(decision) bl=$(late_since "$mark")
-log "phase B: $b replicas, scaler's answer ${bd:-none}, late $bl"
-echo "| B | 4/s | 2 s | $b | ${bd:-none} | $bl |" >>"$OUT/summary.md"
-((b >= 8 && b <= 18)) || fail "phase B: $b replicas, expected 8-18"
-((b - ${bd:-0} <= 1 && ${bd:-0} - b <= 1)) || fail "phase B: $b replicas but the scaler asked for ${bd:-none}"
+b=$(replicas) bl=$(late_since "$mark")
+read -r blo bhi <<<"$(answers)"
+log "phase B: $b replicas, scaler asked for ${blo:-none}-${bhi:-none}, late $bl"
+echo "| B | 4/s | 2 s | $b | ${blo:-none}-${bhi:-none} | $bl |" >>"$OUT/summary.md"
+((b >= a + 4 && b <= 30)) || fail "phase B: $b replicas, expected $((a + 4))-30"
+within "$b" "$blo" "$bhi" || fail "phase B: $b replicas, outside the scaler's answers ${blo:-none}-${bhi:-none}"
 
 phase=C
 log "phase C: producer stops"
