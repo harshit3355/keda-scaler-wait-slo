@@ -43,20 +43,45 @@ type method struct {
 	Name, Knob string
 	Values     []float64
 	design     bool // design-set variants only
-	new        func(v float64, c sim.Config) sim.Method
+	new        func(v float64, c *sim.Config, fn trace.Function) sim.Method
 }
 
-func slo(variability, backlog bool) func(float64, sim.Config) sim.Method {
-	return func(v float64, c sim.Config) sim.Method {
+func slo(variability, backlog bool) func(float64, *sim.Config, trace.Function) sim.Method {
+	return func(v float64, c *sim.Config, _ trace.Function) sim.Method {
 		return &sim.WaitSLO{Wait: c.Wait, Late: v, Max: c.Max, Variability: variability, Backlog: backlog}
 	}
 }
 
+// fixedPool never scales.
+type fixedPool int
+
+func (f fixedPool) Desired(*sim.Obs) int { return int(f) }
+
+// peakLoad is the busy workers the function's busiest minute needs, in
+// hindsight: count / 60 × mean execution time.
+func peakLoad(fn trace.Function) float64 {
+	p := 0.0
+	for _, d := range fn.Days {
+		for _, n := range d.Counts {
+			p = max(p, float64(n)/60*d.AvgMs/1000)
+		}
+	}
+	return p
+}
+
 var methods = []method{
 	{"queue-length", "messages per replica", []float64{1, 2, 3, 5, 10, 20, 50}, false,
-		func(v float64, _ sim.Config) sim.Method { return &sim.QueueLength{PerReplica: v} }},
+		func(v float64, _ *sim.Config, _ trace.Function) sim.Method { return &sim.QueueLength{PerReplica: v} }},
 	{"cpu", "target utilization", []float64{0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9}, false,
-		func(v float64, _ sim.Config) sim.Method { return &sim.CPU{Target: v} }},
+		func(v float64, _ *sim.Config, _ trace.Function) sim.Method { return &sim.CPU{Target: v} }},
+	// A fixed pool sized from the busiest minute, which it can only know in
+	// hindsight: a static baseline that is better informed than a real one.
+	{"fixed", "pool / busiest-minute load", []float64{0.5, 0.75, 1, 1.25, 1.5, 2, 3}, false,
+		func(v float64, c *sim.Config, fn trace.Function) sim.Method {
+			n := max(1, int(math.Ceil(v*peakLoad(fn))))
+			c.Min, c.Max = n, n
+			return fixedPool(n)
+		}},
 	{"erlang-c", "late fraction asked", lateGrid, false, slo(false, false)},
 	{"wait-slo", "late fraction asked", lateGrid, false, slo(true, true)},
 	{"variability-only", "late fraction asked", lateGrid, true, slo(true, false)},
@@ -142,7 +167,9 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for t := range work {
-				results <- result{t.row, sim.Run(fns[t.fn], t.m.new(t.row.Knob, t.cfg), t.cfg)}
+				cfg := t.cfg
+				m := t.m.new(t.row.Knob, &cfg, fns[t.fn])
+				results <- result{t.row, sim.Run(fns[t.fn], m, cfg)}
 			}
 		}()
 	}
