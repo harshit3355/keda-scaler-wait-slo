@@ -88,14 +88,21 @@ kubectl apply -f e2e/manifests/scaledobject.yaml >/dev/null
 
 redis() { kubectl -n e2e exec deploy/redis -- redis-cli "$@"; }
 replicas() { kubectl -n e2e get deploy worker -o jsonpath='{.spec.replicas}'; }
-# answers: lowest and highest replica count the scaler asked for in the last
-# minute. The HPA scales up to an answer at once and down only to the highest
-# answer of its 30 s window, so the Deployment should sit within this range.
+# answers <since>: lowest and highest replica count the scaler asked for.
 answers() {
-    kubectl -n keda logs deploy/keda-scaler-wait-slo --since=60s | grep -oE -- '-> [0-9]+ replicas' | grep -oE '[0-9]+' |
+    kubectl -n keda logs deploy/keda-scaler-wait-slo --since="$1" | grep -oE -- '-> [0-9]+ replicas' | grep -oE '[0-9]+' |
         sort -n | sed -n '1p;$p' | tr '\n' ' ' || true
 }
-# within <replicas> <lo> <hi>: replicas within one of the scaler's range.
+# range: the HPA scales up to an answer at once and down only to the highest
+# answer of its 300 s window, so the Deployment should sit between the lowest
+# answer of the last minute and the highest of the last 330 s.
+range() {
+    local lo hi x
+    read -r lo x <<<"$(answers 60s)"
+    read -r x hi <<<"$(answers 330s)"
+    echo "${lo:-} ${hi:-}"
+}
+# within <replicas> <lo> <hi>: replicas within one of that range.
 within() { [[ -n $2 ]] && (($1 >= $2 - 1 && $1 <= $3 + 1)); }
 t0=$SECONDS
 phase=-
@@ -137,7 +144,7 @@ wait_until 120 "the ScaledObject is Ready" ready_so
 {
     echo "# e2e: KEDA $KEDA on kind, wait target 2 s, at most 1% late"
     echo
-    echo "| phase | arrivals | mean service | replicas (end) | scaler's answers, last 60 s | late, last 120 s |"
+    echo "| phase | arrivals | mean service | replicas (end) | scaler's answers (lowest, last 60 s - highest, last 330 s) | late, last 120 s |"
     echo "|---|---:|---:|---:|---:|---:|"
 } >"$OUT/summary.md"
 
@@ -150,7 +157,7 @@ hold 60
 mark=$(counters)
 hold 120
 a=$(replicas) al=$(late_since "$mark")
-read -r alo ahi <<<"$(answers)"
+read -r alo ahi <<<"$(range)"
 log "phase A: $a replicas, scaler asked for ${alo:-none}-${ahi:-none}, late $al"
 echo "| A | 4/s | 0.5 s | $a | ${alo:-none}-${ahi:-none} | $al |" >>"$OUT/summary.md"
 ((a >= 2 && a <= 6)) || fail "phase A: $a replicas, expected 2-6"
@@ -165,7 +172,7 @@ hold 150
 mark=$(counters)
 hold 120
 b=$(replicas) bl=$(late_since "$mark")
-read -r blo bhi <<<"$(answers)"
+read -r blo bhi <<<"$(range)"
 log "phase B: $b replicas, scaler asked for ${blo:-none}-${bhi:-none}, late $bl"
 echo "| B | 4/s | 2 s | $b | ${blo:-none}-${bhi:-none} | $bl |" >>"$OUT/summary.md"
 ((b >= a + 4 && b <= 30)) || fail "phase B: $b replicas, expected $((a + 4))-30"

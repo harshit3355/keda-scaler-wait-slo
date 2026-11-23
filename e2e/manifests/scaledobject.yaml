@@ -1,6 +1,7 @@
 # At most 1% of messages may wait longer than 2 s. Inputs come from the queue
-# metrics in Prometheus. The scale-down window and cooldown are shortened so
-# the test finishes in minutes.
+# metrics in Prometheus. The HPA keeps its default behaviour (300 s scale-down
+# window); only KEDA's cooldown before scaling to zero is shortened so the test
+# finishes in minutes.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata: {name: worker, namespace: e2e}
@@ -10,10 +11,6 @@ spec:
   cooldownPeriod: 30
   minReplicaCount: 0
   maxReplicaCount: 30
-  advanced:
-    horizontalPodAutoscalerConfig:
-      behavior:
-        scaleDown: {stabilizationWindowSeconds: 30}
   triggers:
     - type: external
       metadata:
