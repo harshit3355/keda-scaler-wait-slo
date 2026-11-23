@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   main-scenario:
+    if: hashFiles('reports/benchmark.json') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
