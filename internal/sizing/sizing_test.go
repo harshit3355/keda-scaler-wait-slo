@@ -58,6 +58,18 @@ func TestBacklogDrain(t *testing.T) {
 	if got := Workers(Inputs{ServiceMean: 3, ServiceSCV: 1, Backlog: 10}, tg); got != 1 {
 		t.Errorf("short jobs, 10 waiting: got %d workers, want 1", got)
 	}
+	// Workers take 20 s to start, so 10 s of the 30 s target are left:
+	// 10 waiting × 3 s / 10 s = 3 workers.
+	slow := tg
+	slow.PodStart = 20
+	if got := Workers(Inputs{ServiceMean: 3, ServiceSCV: 1, Backlog: 10}, slow); got != 3 {
+		t.Errorf("short jobs, 10 waiting, 20 s start: got %d workers, want 3", got)
+	}
+	// Start-up longer than the target: one worker per waiting message.
+	slow.PodStart = 40
+	if got := Workers(Inputs{ServiceMean: 3, ServiceSCV: 1, Backlog: 10}, slow); got != 10 {
+		t.Errorf("short jobs, 10 waiting, 40 s start: got %d workers, want 10", got)
+	}
 	// Idle queue: nothing to run.
 	if got := Workers(Inputs{ServiceMean: 3, ServiceSCV: 1}, tg); got != 0 {
 		t.Errorf("idle: got %d, want 0", got)

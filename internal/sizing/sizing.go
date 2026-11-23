@@ -17,7 +17,8 @@ type Inputs struct {
 type Target struct {
 	Wait         float64
 	LateFraction float64
-	Max          int // upper bound on the answer
+	Max          int     // upper bound on the answer
+	PodStart     float64 // seconds before a new worker can take messages
 }
 
 // ErlangC is the probability that an arrival has to wait in an M/M/c queue
@@ -64,17 +65,18 @@ func Steady(a, mean, scv, t, eps float64, max int) int {
 }
 
 // Workers is the number of workers to run now: enough for the steady-state
-// tail target, and enough to start the current backlog within the wait target
-// while keeping up with new arrivals. Each waiting message needs at most one
-// extra worker; when service is shorter than the target, one worker can start
-// several of them in time.
+// tail target, and enough to start the current backlog within the time a new
+// worker has left (the wait target minus its start-up time) while keeping up
+// with new arrivals. Each waiting message needs at most one extra worker; when
+// service is shorter than that time, one worker can start several in time.
 func Workers(in Inputs, tg Target) int {
 	if in.ServiceMean <= 0 {
 		return 0
 	}
 	a := in.ArrivalRate * in.ServiceMean
 	c := Steady(a, in.ServiceMean, in.ServiceSCV, tg.Wait, tg.LateFraction, tg.Max)
-	drain := ceil(a + in.Backlog*math.Min(1, in.ServiceMean/tg.Wait))
+	left := max(tg.Wait-tg.PodStart, in.ServiceMean)
+	drain := ceil(a + in.Backlog*math.Min(1, in.ServiceMean/left))
 	return min(max(c, drain), tg.Max)
 }
 

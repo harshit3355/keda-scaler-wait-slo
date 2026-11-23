@@ -22,7 +22,11 @@ type Config struct {
 	Wait       float64 // a message is late if it waited longer than this, s
 	Bursty     bool    // a minute's messages all arrive in its first second
 	Noise      float64 // sigma of a mean-1 lognormal factor on each service time
-	NoUpLimit  bool    // diagnostics: no HPA scale-up rate limit
+	NoUpLimit  bool    // no HPA scale-up rate limit
+	// FreshInputs: Prometheus-based methods see the queue as it is now. By
+	// default they see it one HPA sync (15 s) late, the mean age of a sample
+	// scraped every 30 s.
+	FreshInputs bool
 
 	Service func(u float64) float64                // tests: service-time quantile function instead of the trace's
 	OnSync  func(t float64, replicas, waiting int) // tests
@@ -56,7 +60,8 @@ type Obs struct {
 	Replicas          int // spec replicas
 	Ready, Unready    int // pods, excluding terminating ones
 	Waiting, InFlight int
-	PrevWaiting       int // queue length one sync earlier, as a Prometheus scrape would show it
+	PrevWaiting       int  // queue length one sync earlier, as a Prometheus scrape would show it
+	Fresh             bool // Config.FreshInputs
 	sync, tol         float64
 	hist              []Window
 }
@@ -205,7 +210,7 @@ func Run(fn trace.Function, m Method, cfg Config) Result {
 			}
 			spec := len(starting) - sh + idle + len(busy) - draining
 			o := Obs{Now: t, Replicas: spec, Ready: idle + len(busy) - draining, Unready: len(starting) - sh,
-				Waiting: len(qT) - qh, InFlight: len(busy) - draining, PrevWaiting: prevWait,
+				Waiting: len(qT) - qh, InFlight: len(busy) - draining, PrevWaiting: prevWait, Fresh: cfg.FreshInputs,
 				sync: cfg.Sync, tol: cfg.Tolerance, hist: hist}
 			want := hpa(m.Desired(&o), spec, t, &recs, &cfg)
 			for ; want > spec; spec++ {

@@ -35,6 +35,8 @@ var scenarios = []scenario{
 	{"pod-start-60s", "pods ready 60 s after creation (slow image pull or start-up)", func(c *sim.Config) { c.PodStart = 60 }},
 	{"execution-noise", "each execution time multiplied by a mean-1 lognormal factor (sigma 1): the trace's percentiles are of 30-second averages, so single executions vary more", func(c *sim.Config) { c.Noise = 1 }},
 	{"bursty", "each minute's messages all arrive in its first second", func(c *sim.Config) { c.Bursty = true }},
+	{"fresh-inputs", "Prometheus scraped every 5 s, modelled as no staleness (the main scenario's one-sync staleness matches a 30 s scrape); KEDA's own queue scalers read the broker live in every scenario", func(c *sim.Config) { c.FreshInputs = true }},
+	{"fast-scale-up", "no HPA scale-up rate limit (a KEDA scaleUp policy can set this) for every method", func(c *sim.Config) { c.NoUpLimit = true }},
 }
 
 var lateGrid = []float64{0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001}
@@ -46,12 +48,16 @@ type method struct {
 	new        func(v float64, c *sim.Config, fn trace.Function) sim.Method
 }
 
-var liveInputs bool // -live
-
 func slo(variability, backlog bool) func(float64, *sim.Config, trace.Function) sim.Method {
 	return func(v float64, c *sim.Config, _ trace.Function) sim.Method {
-		return &sim.WaitSLO{Wait: c.Wait, Late: v, Max: c.Max, Variability: variability, Backlog: backlog, Live: liveInputs}
+		return &sim.WaitSLO{Wait: c.Wait, Late: v, Max: c.Max, Variability: variability, Backlog: backlog}
 	}
+}
+
+// drainAfterStart starts the backlog within the wait target minus the pod
+// start time.
+func drainAfterStart(v float64, c *sim.Config, _ trace.Function) sim.Method {
+	return &sim.WaitSLO{Wait: c.Wait, Late: v, Max: c.Max, Variability: true, Backlog: true, PodStart: c.PodStart}
 }
 
 // fixedPool never scales.
@@ -86,8 +92,7 @@ var methods = []method{
 		}},
 	{"erlang-c", "late fraction asked", lateGrid, false, slo(false, false)},
 	{"wait-slo", "late fraction asked", lateGrid, false, slo(true, true)},
-	{"variability-only", "late fraction asked", lateGrid, true, slo(true, false)},
-	{"backlog-only", "late fraction asked", lateGrid, true, slo(false, true)},
+	{"drain-after-start", "late fraction asked", lateGrid, true, drainAfterStart},
 }
 
 // Row is one scenario, method and knob setting over the whole set.
@@ -111,7 +116,7 @@ func main() {
 	tol := flag.Float64("tolerance", 0.1, "HPA tolerance")
 	podStart := flag.Float64("podstart", -1, "diagnostics: override every scenario's pod start time, s")
 	noUp := flag.Bool("nouplimit", false, "diagnostics: no HPA scale-up rate limit")
-	live := flag.Bool("live", false, "diagnostics: wait-slo methods read inputs without Prometheus staleness")
+	fresh := flag.Bool("fresh", false, "diagnostics: Prometheus-based methods read inputs without staleness")
 	out := flag.String("out", "reports/design", "output directory")
 	flag.Parse()
 
@@ -151,8 +156,8 @@ func main() {
 		if *podStart >= 0 {
 			cfg.PodStart = *podStart
 		}
-		cfg.NoUpLimit = *noUp
-		liveInputs = *live
+		cfg.NoUpLimit = cfg.NoUpLimit || *noUp
+		cfg.FreshInputs = cfg.FreshInputs || *fresh
 		for _, m := range methods {
 			if m.design && !*variants || *onlyM != "" && !strings.Contains(","+*onlyM+",", ","+m.Name+",") {
 				continue

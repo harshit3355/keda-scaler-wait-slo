@@ -34,14 +34,14 @@ type WaitSLO struct {
 	Wait, Late           float64
 	Max                  int
 	Variability, Backlog bool
-	Live                 bool // diagnostics: inputs not one sync stale
+	PodStart             float64 // start the backlog within Wait - PodStart; 0 = within Wait
 
 	mean, scv float64 // last good estimate, kept while nothing finishes
 }
 
 func (w *WaitSLO) Desired(o *Obs) int {
 	stale, backlog := 1, o.PrevWaiting
-	if w.Live {
+	if o.Fresh {
 		stale, backlog = 0, o.Waiting
 	}
 	if s := o.Window(300, stale); s.Done > 0 {
@@ -58,6 +58,6 @@ func (w *WaitSLO) Desired(o *Obs) int {
 	if w.Backlog {
 		in.Backlog = float64(backlog)
 	}
-	c := sizing.Workers(in, sizing.Target{Wait: w.Wait, LateFraction: w.Late, Max: w.Max})
+	c := sizing.Workers(in, sizing.Target{Wait: w.Wait, LateFraction: w.Late, Max: w.Max, PodStart: w.PodStart})
 	return o.AverageValue(float64(c), 1)
 }
