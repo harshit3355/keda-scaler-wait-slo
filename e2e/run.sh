@@ -160,13 +160,16 @@ a=$(replicas) al=$(late_since "$mark")
 read -r alo ahi <<<"$(range)"
 log "phase A: $a replicas, scaler asked for ${alo:-none}-${ahi:-none}, late $al"
 echo "| A | 4/s | 0.5 s | $a | ${alo:-none}-${ahi:-none} | $al |" >>"$OUT/summary.md"
-((a >= 2 && a <= 6)) || fail "phase A: $a replicas, expected 2-6"
+# The scaler's settled answer (its lowest in the last minute) is what queueing
+# theory gives for 2 busy workers: about 3. The Deployment may still hold a
+# higher answer from the scale-up for the HPA's 300 s window.
+((${alo:-0} >= 2 && ${alo:-0} <= 6)) || fail "phase A: the scaler settled at ${alo:-none}, expected 2-6"
 within "$a" "$alo" "$ahi" || fail "phase A: $a replicas, outside the scaler's answers ${alo:-none}-${ahi:-none}"
 
 phase=B
 log "phase B: service slows to 2 s"
 redis SET e2e:service 2 >/dev/null
-wait_until 300 "the pool grew for the slower service" ge $((a + 4))
+wait_until 300 "the pool grew for the slower service" ge 8
 # The service-time query averages over 2 minutes: let it settle first.
 hold 150
 mark=$(counters)
@@ -175,7 +178,8 @@ b=$(replicas) bl=$(late_since "$mark")
 read -r blo bhi <<<"$(range)"
 log "phase B: $b replicas, scaler asked for ${blo:-none}-${bhi:-none}, late $bl"
 echo "| B | 4/s | 2 s | $b | ${blo:-none}-${bhi:-none} | $bl |" >>"$OUT/summary.md"
-((b >= a + 4 && b <= 30)) || fail "phase B: $b replicas, expected $((a + 4))-30"
+# 8 busy workers on average: the settled answer is about 11.
+((${blo:-0} >= 8 && ${blo:-0} <= 18 && ${blo:-0} >= ${alo:-0} + 4)) || fail "phase B: the scaler settled at ${blo:-none}, expected 8-18"
 within "$b" "$blo" "$bhi" || fail "phase B: $b replicas, outside the scaler's answers ${blo:-none}-${bhi:-none}"
 
 phase=C
