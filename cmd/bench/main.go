@@ -105,6 +105,8 @@ func main() {
 	set := flag.String("set", "design", "design or held-out")
 	variants := flag.Bool("variants", false, "also run the design variants")
 	only := flag.String("scenarios", "", "comma-separated scenario names (default all)")
+	onlyM := flag.String("methods", "", "comma-separated method names (default all)")
+	tol := flag.Float64("tolerance", 0.1, "HPA tolerance")
 	out := flag.String("out", "reports/design", "output directory")
 	flag.Parse()
 
@@ -126,7 +128,7 @@ func main() {
 	}
 	log.Printf("%s set: %d functions, %d messages", *set, len(fns), msgs)
 
-	base := sim.Config{Sync: 15, Tolerance: 0.1, DownWindow: 300, PodStart: 15, Min: 1, Max: 200, Wait: 30}
+	base := sim.Config{Sync: 15, Tolerance: *tol, DownWindow: 300, PodStart: 15, Min: 1, Max: 200, Wait: 30}
 	type task struct {
 		row *Row
 		cfg sim.Config
@@ -142,7 +144,7 @@ func main() {
 		cfg := base
 		sc.mod(&cfg)
 		for _, m := range methods {
-			if m.design && !*variants {
+			if m.design && !*variants || *onlyM != "" && !strings.Contains(","+*onlyM+",", ","+m.Name+",") {
 				continue
 			}
 			for _, v := range m.Values {

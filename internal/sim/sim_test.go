@@ -55,6 +55,24 @@ func TestMatchesErlangC(t *testing.T) {
 	}
 }
 
+// Simulated service times average to the trace's reported mean, whatever the
+// skew of its percentiles.
+func TestServiceMeanIsTheTracesAverage(t *testing.T) {
+	d := trace.Day{AvgMs: 250, Pct: [7]float64{0, 2, 40, 100, 300, 5000, 60000}}
+	scale := d.AvgMs / curveMean(&d)
+	r := rand.New(rand.NewPCG(1, 1))
+	sum, n := 0.0, 2_000_000
+	for range n {
+		sum += quantile(&d, r.Float64()) * scale
+	}
+	if got := sum / float64(n); math.Abs(got/d.AvgMs-1) > 0.02 {
+		t.Errorf("mean service %.1f ms, want %.0f", got, d.AvgMs)
+	}
+	if scale > 1 {
+		t.Errorf("this right-skewed curve should be scaled down, got factor %.2f", scale)
+	}
+}
+
 type script struct{ f func(now float64) int }
 
 func (s *script) Desired(o *Obs) int { return s.f(o.Now) }

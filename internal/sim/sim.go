@@ -109,6 +109,9 @@ type job struct{ end, svc float64 }
 func Run(fn trace.Function, m Method, cfg Config) Result {
 	seed := seedOf(fn.ID)
 	g := gen{days: fn.Days, cfg: &cfg, ra: rand.New(rand.NewPCG(seed, 1)), rs: rand.New(rand.NewPCG(seed, 2)), minute: -1}
+	for i := range fn.Days {
+		g.scale = append(g.scale, fn.Days[i].AvgMs/curveMean(&fn.Days[i]))
+	}
 	end := float64(len(fn.Days)) * 86400
 	inf := math.Inf(1)
 
@@ -266,6 +269,7 @@ func hpa(desired, current int, now float64, recs *[]rec, cfg *Config) int {
 // time drawn from that day's execution-time percentiles.
 type gen struct {
 	days   []trace.Day
+	scale  []float64 // per day: makes the mean service time the trace's average
 	cfg    *Config
 	ra, rs *rand.Rand
 	day    int
@@ -308,7 +312,7 @@ func (g *gen) next() (float64, float64, bool) {
 	if g.cfg.Service != nil {
 		s = g.cfg.Service(g.rs.Float64())
 	} else {
-		s = quantile(&g.days[g.day], g.rs.Float64())
+		s = max(quantile(&g.days[g.day], g.rs.Float64())*g.scale[g.day]/1000, 0.001)
 	}
 	if g.cfg.Noise > 0 {
 		s *= math.Exp(g.cfg.Noise*g.rs.NormFloat64() - g.cfg.Noise*g.cfg.Noise/2)
@@ -316,15 +320,34 @@ func (g *gen) next() (float64, float64, bool) {
 	return t, s, true
 }
 
-// quantile interpolates the day's percentiles linearly; seconds, at least 1 ms.
+// quantile interpolates the day's percentiles log-linearly, in milliseconds
+// (percentiles below 1 ms count as 1 ms). The trace's percentiles are of
+// right-skewed 30-second averages; linear interpolation put the mean a median
+// 1.33x above the trace's own average, log-linear 1.16x, so Run rescales each
+// day to the reported average as well.
 func quantile(d *trace.Day, u float64) float64 {
 	q := trace.Quantiles
 	i := 0
 	for i < len(q)-2 && u > q[i+1] {
 		i++
 	}
-	ms := d.Pct[i] + (d.Pct[i+1]-d.Pct[i])*(u-q[i])/(q[i+1]-q[i])
-	return max(ms/1000, 0.001)
+	a, b := max(d.Pct[i], 1), max(d.Pct[i+1], 1)
+	return a * math.Pow(b/a, (u-q[i])/(q[i+1]-q[i]))
+}
+
+// curveMean is the mean of quantile over u in [0, 1].
+func curveMean(d *trace.Day) float64 {
+	q := trace.Quantiles
+	m := 0.0
+	for i := 0; i < len(q)-1; i++ {
+		a, b := max(d.Pct[i], 1), max(d.Pct[i+1], 1)
+		seg := a
+		if b/a > 1+1e-9 {
+			seg = (b - a) / math.Log(b/a)
+		}
+		m += (q[i+1] - q[i]) * seg
+	}
+	return m
 }
 
 func seedOf(id string) uint64 {

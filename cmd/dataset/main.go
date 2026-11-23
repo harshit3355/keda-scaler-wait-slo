@@ -1,5 +1,5 @@
 // Command dataset extracts the benchmark's workload from the Azure Functions
-// 2019 trace (https://github.com/Azure/AzurePublicDataset, CC-BY 4.0):
+// 2019 trace (https://github.com/Azure/AzurePublicDataset, CC-BY):
 // queue-triggered functions that run all day, need at least two busy workers
 // in their busiest minute and at most 100, with their per-minute invocation
 // counts and daily execution-time percentiles.
