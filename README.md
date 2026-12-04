@@ -116,6 +116,8 @@ If nothing finished in the service-time query's window, the scaler reuses the la
 
 ## Install
 
+The code is public for reading; for permission to use it, open an issue.
+
 ```bash
 go build .                            # or: the release workflow's binaries and image, on a version tag
 kubectl apply -f deploy/scaler.yaml   # Deployment and Service in namespace keda
@@ -142,4 +144,4 @@ Then add a ScaledObject like [`e2e/manifests/scaledobject.yaml`](e2e/manifests/s
 
 ## License
 
-Apache 2.0. `externalscaler/` is KEDA's protocol and generated code (Apache 2.0) from v2.21.0. The workload extract is derived from the Azure Functions 2019 trace (Shahrad et al., USENIX ATC 2020), licensed by Microsoft under CC-BY.
+All rights reserved; see [LICENSE](LICENSE). `externalscaler/` is KEDA's protocol and generated code from v2.21.0 and keeps its Apache 2.0 licence ([`externalscaler/LICENSE`](externalscaler/LICENSE)). The workload extract is derived from the Azure Functions 2019 trace (Shahrad et al., USENIX ATC 2020), licensed by Microsoft under CC-BY.
