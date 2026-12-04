@@ -1,6 +1,6 @@
 # keda-scaler-wait-slo
 
-**A KEDA external scaler for queue workers that takes the target a queue's owner actually has, "at most 1% of messages wait longer than 30 s", instead of "N messages per replica". On 225 million messages from 306 real queue-triggered functions it reached the same lateness as KEDA's queue-length scaling with 8% fewer replica-hours, or 19% fewer when Prometheus scrapes the queue every 5 s. It loses when the wait target is no longer than the pods' start time, and on these bursty queues the target fraction barely changes the outcome.**
+**A KEDA external scaler for queue workers that takes the target a queue's owner actually has, "at most 1% of messages wait longer than 30 s", instead of "N messages per replica". On 225 million messages from 306 real queue-triggered functions it reached the same lateness as KEDA's queue-length scaling with 7.8% fewer replica-hours, or 15.9% fewer when Prometheus scrapes the queue every 5 s (queue-length scaling needs 8.4% and 18.9% more). It loses when the wait target is no longer than the pods' start time, and on these bursty queues the target fraction barely changes the outcome.**
 
 KEDA's queue scalers (RabbitMQ, SQS, Azure Service Bus, Redis lists and others) scale to a number of messages per replica. That number is a proxy for latency, and the right value depends on how long each message takes. This scaler reads three things from Prometheus: the arrival rate, the backlog and the mean service time (optionally its variability). It then asks for the smallest pool that:
 
