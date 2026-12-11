@@ -23,6 +23,8 @@ triggers:
       podStartSeconds: "15"
 ```
 
+Write-up on Medium: [8% Fewer Replica-Hours: Scaling Queue Workers to a Wait Target](https://medium.com/@harshitnagila555/8-fewer-replica-hours-scaling-queue-workers-to-a-wait-target-d460f2bc885e)
+
 ## Results
 
 Workload: the queue-triggered functions of the [Azure Functions 2019 trace](data/README.md), days 1-3, that need between 2 and 100 busy workers in their busiest minute: 596 functions, split by SHA-256 into a design set (290) and a held-out set (306, 225 million messages). Each message arrives at its traced minute and takes a service time drawn from its function's traced execution times. Every method then runs through the same simulated Kubernetes HPA loop: 15 s sync, 10% tolerance, the default scale-up limit (+4 pods or +100% per 15 s) and a 300 s scale-down window. Pods start 15 s after creation. A message is **late** if it waits longer than the target before a worker picks it up; **cost** is replica-hours, from pod creation to exit. Held-out set, run once after the design was frozen ([full report](reports/benchmark.md)):
