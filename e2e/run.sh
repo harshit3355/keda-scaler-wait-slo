@@ -80,7 +80,7 @@ done
 
 log "installing KEDA $KEDA, the scaler and the workload"
 helm install keda kedacore/keda --version "$KEDA" -n keda --create-namespace --wait --timeout 10m >/dev/null
-sed 's#ghcr.io/harshit3355/keda-scaler-wait-slo:v0.1.0#keda-scaler-wait-slo:e2e#' deploy/scaler.yaml | kubectl apply -f - >/dev/null
+sed 's#keda-scaler-wait-slo:v0.1.0#keda-scaler-wait-slo:e2e#' deploy/scaler.yaml | kubectl apply -f - >/dev/null
 sed -e "s#REDIS_IMAGE#$REDIS#" -e "s#PROMETHEUS_IMAGE#$PROM#" e2e/manifests/workload.yaml | kubectl apply -f - >/dev/null
 kubectl -n keda rollout status deploy/keda-scaler-wait-slo --timeout 300s
 for d in redis prometheus producer; do kubectl -n e2e rollout status "deploy/$d" --timeout 300s; done
