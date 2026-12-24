@@ -121,11 +121,13 @@ If nothing finished in the service-time query's window, the scaler reuses the la
 The code is public for reading; for permission to use it, open an issue.
 
 ```bash
-go build .                            # or: the release workflow's binaries and image, on a version tag
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/keda-scaler-wait-slo-linux-amd64 .
+docker build --platform linux/amd64 -t keda-scaler-wait-slo:v0.1.0 .
+# push it to a registry your cluster can pull from (or `kind load` it), and put that name in deploy/scaler.yaml
 kubectl apply -f deploy/scaler.yaml   # Deployment and Service in namespace keda
 ```
 
-Then add a ScaledObject like [`e2e/manifests/scaledobject.yaml`](e2e/manifests/scaledobject.yaml). On a version tag, the release workflow publishes Linux amd64/arm64 binaries, their SHA-256 sums, a multi-arch image on GHCR and SLSA build provenance for both. `deploy/scaler.yaml` points at that image.
+Then add a ScaledObject like [`e2e/manifests/scaledobject.yaml`](e2e/manifests/scaledobject.yaml).
 
 ## Limits
 
